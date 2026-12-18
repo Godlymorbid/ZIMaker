@@ -1,0 +1,16 @@
+{
+  "name": "zimaker-share",
+  "private": true,
+  "description": "ZIMaker's peer-to-peer sharing helper (see share.js). ZIMaker installs these into ~/.zimaker/share-runtime.",
+  "license": "CC0-1.0",
+  "main": "share.js",
+  "dependencies": {
+    "b4a": "1.9.1",
+    "compact-encoding": "3.7.1",
+    "corestore": "7.16.1",
+    "hypercore-id-encoding": "1.3.0",
+    "hyperdrive": "13.3.4",
+    "hyperswarm": "4.17.2",
+    "protomux": "3.13.1"
+  }
+}

@@ -46,6 +46,9 @@ def defaults():
             "notify": True,               # a desktop notification when a job finishes
             # watched folder: files that appear in it are made into ZIMs with the active profile's options
             "watch": {"on": False, "folder": "", "delete": False},
+            # peer-to-peer sharing of ZIM files (zc/share.py): off until turned on; name = the library's name for others;
+            # background = keep running while sharing is on, whatever "stop_after" says (Quit still stops it)
+            "share": {"on": False, "name": "", "background": True},
             "active": "Default", "profiles": {"Default": default_profile()}}
 
 
@@ -86,6 +89,9 @@ def clean(s):
            "notify": bool(s.get("notify", True))}
     w = s.get("watch") if isinstance(s.get("watch"), dict) else {}
     out["watch"] = {"on": bool(w.get("on")), "folder": str(w.get("folder") or "").strip()[:500], "delete": bool(w.get("delete"))}
+    sh = s.get("share") if isinstance(s.get("share"), dict) else {}
+    out["share"] = {"on": bool(sh.get("on")), "name": " ".join(str(sh.get("name") or "").split())[:80],
+                    "background": bool(sh.get("background", True))}
     profiles = {}
     for name, p in (s.get("profiles") if isinstance(s.get("profiles"), dict) else {}).items():
         name = " ".join(str(name).split())[:40]

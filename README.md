@@ -88,7 +88,7 @@ To remove it: `docker compose down --rmi local -v`, or delete the project in you
 - **Linux:** open **ZIMaker** from your applications menu, or run `zimaker`.
 - **Docker:** open http://localhost:8765 in a browser (it is already running; see **Docker** above).
 
-**Stopping:** close the window, and ZIMaker stops by itself about 2½ minutes later. You can change that in **⚙ Settings → When the window is closed**: 10 minutes, 30 minutes, 1 hour, 4 hours, or never (keep running, handy with a watched folder). If a conversion is still running or waiting, it finishes first and then stops. The **Quit** button stops it straight away; it asks first if a conversion is running.
+**Stopping:** close the window, and ZIMaker stops by itself about 2½ minutes later. You can change that in **⚙ Settings → When the window is closed**: 10 minutes, 30 minutes, 1 hour, 4 hours, or never (keep running, handy with a watched folder). If a conversion is still running or waiting, it finishes first and then stops. While you share ZIM files, it keeps running in the background unless you untick that in the Sharing card (see [Share ZIM files with other people](#share-zim-files-with-other-people)). The **Quit** button stops it straight away; it asks first if a conversion is running.
 
 ## Settings
 
@@ -142,7 +142,7 @@ If an update doesn't finish, close the window and open ZIMaker again. The log is
    - **Output:** one ZIM per book, document or site, or **combine** everything into one ZIM with a home page and search across all of it.
    - **Title:** for a combined or single file.
 
-Jobs run one at a time. The Jobs list shows progress, a log, and **Preview** and **Open folder** buttons when a job is done. **Run again** (or **Retry**, after a failure) starts a job over with the same files and options. The window's title shows the progress, and a desktop notification tells you when a job finishes, so you can work in other windows meanwhile (turn it off in **⚙ Settings → Notifications**). Every file is checked with openZIM's `zimcheck` before it's saved.
+Jobs run one at a time. The Jobs list shows progress, a log, and **Preview** and **Open folder** buttons when a job is done. **Run again** (or **Retry**, after a failure) starts a job over with the same files and options. The window's title shows the progress, and a desktop notification tells you when a job finishes, so you can work in other windows meanwhile (turn it off in **⚙ Settings → Notifications**). Every file is checked with openZIM's `zimcheck` before it's saved (or with libzim's own integrity check, if zimcheck couldn't be installed).
 
 ## Watched folder
 
@@ -193,6 +193,33 @@ In **Your ZIM files**, tick two or more ZIMs (any you've made or opened, includi
 - The originals aren't changed.
 - **ZIMs made by zimit** (Kiwix's tool for recording whole websites) can't be combined. They replay the site with code that only works at the top of a ZIM, so ZIMaker says so instead of making a broken file. Open those on their own.
 - It copies every page and builds a new search index, so big ZIMs take a while and need about as much free space again. A full Wikipedia would take hours. Pictures that appear in two ZIMs are stored twice.
+
+## Share ZIM files with other people
+
+The **Sharing** card shares ZIMs straight from your computer to other people's ZIMaker, with no server or account in between. It's built on [Holepunch](https://holepunch.to/)'s peer-to-peer libraries (Hyperswarm, Hyperdrive), which find the other computer and connect to it even when both are behind home routers.
+
+1. Click **Turn on sharing**. The first time, ZIMaker downloads what it needs: Node.js (about 30 MB, unless your Linux already has version 20 or newer) and the sharing libraries (about 8 MB). It checks each one against its published checksum.
+2. Give your library a name, and press **Share** next to any ZIM in **Your ZIM files**. ZIMaker reads it once to work out a checksum for every piece (a minute or so for a very big ZIM).
+3. Click **Copy link** and send the `zimaker://…` link to the people you want to share with, by email, chat or on paper.
+
+To get someone else's ZIMs, paste their link under **Libraries you follow** and click **Follow**. Their list appears once ZIMaker finds a computer that has it, usually within a minute, and updates by itself when they add or remove ZIMs. Click **Download** next to a ZIM: it's saved to the folder in step 2 and added to **Your ZIM files**.
+
+How it behaves:
+
+- **Every piece is checked.** A ZIM is sent in 1 MB pieces, each checked against the list of checksums that the library's owner signed. A damaged or altered piece is thrown away and asked for again from someone else, so a file arrives exactly as it was shared, or not at all.
+- **Downloads come from everyone who has the file.** Anyone who downloaded a ZIM sends it on to others while their ZIMaker runs, and a library's list is kept by its followers too. So a popular ZIM downloads faster, and a library stays available when its owner's computer is off, as long as one follower's is on.
+- **No second copy.** Shared ZIMs are sent straight from where they are; ZIMaker doesn't copy them anywhere. If you change, move or delete a shared ZIM, it's no longer shared: share it again.
+- **Downloads carry on.** If ZIMaker stops part-way, the download carries on where it stopped the next time it runs. ZIMaker doesn't stop by itself while it's downloading something.
+- **Runs in the background.** Others can only get your ZIMs while ZIMaker is running. With **Keep running in the background while sharing** ticked (it is, unless you untick it), ZIMaker keeps running and sharing after you close its window, whatever **⚙ Settings → When the window is closed** says. Open ZIMaker from its icon to get back to it, and click **Quit** to stop it. If sharing stops by itself (a crash), ZIMaker starts it again, up to three times in a row; if it keeps failing, ZIMaker stops as usual. Untick the option and ZIMaker stops as usual when the window has been closed for a while (in Docker the container keeps running anyway, so the option isn't shown).
+- **Stopping:** **Remove from library** takes a ZIM out of your list (people who already have it can still pass it on). **Stop sending** stops passing on a ZIM you downloaded. **Unfollow** forgets a library; ZIMs you downloaded from it stay. **Turn off sharing** stops all of it; your link stays the same when you turn it on again.
+
+**Privacy:** the people you share with, and anyone who has your link or downloads the same ZIM, can see your computer's internet (IP) address, as with BitTorrent. Sharing doesn't go through the proxy or Tor (see [Privacy and censorship](#privacy-and-censorship)); with a proxy set, ZIMaker asks before turning sharing on. Only the ZIMs you share are visible, and the connections are encrypted. Share only what you have the right to share.
+
+**Sharing doesn't connect?** Most home networks work as they are. If **Your library** keeps saying "connected to 0 computers", or followed libraries never arrive:
+
+- **Windows:** ZIMaker runs in WSL, which by default sits behind a second, inner router of its own, and some home routers then can't be got through. Switch WSL to mirrored networking with the same `.wslconfig` fix as for Tor Browser (under [Getting past blocks](#getting-past-blocks-a-proxy)).
+- **Docker:** the container's own network adds the same kind of inner router. Add `network_mode: host` to the `zimaker` service in your compose file (and remove its `ports:` lines, which host networking doesn't use).
+- **Networks that block peer-to-peer** (some workplaces, schools and countries) can stop it altogether. Sharing then doesn't work on that network.
 
 ## What it accepts
 
@@ -269,7 +296,7 @@ Click **Test connection** to see the address websites will see. Through Tor, it 
 
 Two rules, on purpose:
 
-- **Fail closed:** with a proxy set, ZIMaker never connects directly. If the proxy stops, downloads fail with a message instead of quietly going around it.
+- **Fail closed:** with a proxy set, ZIMaker never connects directly. If the proxy stops, downloads fail with a message instead of quietly going around it. The one exception is **Sharing**, which you turn on yourself: it connects to other people's computers directly (see [Share ZIM files with other people](#share-zim-files-with-other-people)).
 - **No DNS leaks:** with SOCKS5, the proxy looks up website names, so your local network never sees which sites you asked for.
 
 **Windows: Tor Browser or Psiphon can't be reached?** They listen on Windows' own address (127.0.0.1), and ZIMaker runs in WSL, which can't reach that address in its default network mode. To fix it once (Windows 11 22H2 or newer):
@@ -355,6 +382,7 @@ An encrypted container doesn't help while it's open, and some places force peopl
   - `app/server.py`: the local web app.
   - `app/ui.html`: the page you see.
   - `app/viewer.html`: the ZIM viewer.
+  - `app/share/`: peer-to-peer sharing. `share.js` runs with Node.js; `package.json` and `package-lock.json` pin the exact library versions it uses. Its state (your library's keys, what you share and follow, unfinished downloads) is in `~/.zimaker/share`; delete that folder to get a new link.
   - `app/icon.ico` and `app/icon.png`: the app icon.
   - `app/zc/`: the converter.
     - `ia.py`: archive.org.
@@ -366,6 +394,11 @@ An encrypted container doesn't help while it's open, and some places force peopl
     - `tools.py`: finds the optional tools.
     - `settings.py`: settings and profiles.
     - `images.py`: picture detection.
+    - `edit.py`: edited copies of a ZIM.
+    - `share.py`: sets up and runs sharing (`app/share/share.js`).
+    - `merge.py`: combining ZIMs into one.
     - `builder.py`: ZIM writing and validation.
     - `runner.py`: runs one job.
+    - `update.py`: updates from GitHub.
     - `deps.py`: installs the libraries, Pandoc and zimcheck.
+    - `common.py`: shared helpers (paths, downloads, proxy and network settings).

@@ -86,6 +86,8 @@ body.dragging #drop{display:flex}
 /* in a Docker container there is no desktop: no window of its own, no file manager, nothing to quit */
 body.docker .nodocker,body.docker #quit,body.docker button.libopen,body.docker button.open{display:none!important}
 body:not(.docker) button.dl{display:none!important}
+body:not(.sharing) button.libshare{display:none!important}
+.shlib{border-top:1px solid var(--line);padding:10px 0 4px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -142,7 +144,7 @@ body:not(.docker) button.dl{display:none!important}
       <option value="14400">after 4 hours</option>
       <option value="0">never (keep running)</option>
     </select></div>
-  <div class="hint">A conversion that is running or waiting always finishes first. While ZIMaker keeps running, it opens instantly and the watched folder keeps working; <b>Quit</b> stops it straight away.</div>
+  <div class="hint">A conversion that is running or waiting always finishes first, and so does a ZIM being downloaded in Sharing. While ZIMaker keeps running, it opens instantly and the watched folder keeps working; <b>Quit</b> stops it straight away. While sharing is on, the Sharing card's <b>Keep running in the background while sharing</b> keeps it running whatever this says.</div>
   </div>
 
   <h3>Updates</h3>
@@ -422,6 +424,41 @@ body:not(.docker) button.dl{display:none!important}
     </div>
     <div class="hint" id="combinemsg" aria-live="polite"></div>
   </div>
+
+  <div class="card" id="sharecard">
+    <h2>Sharing</h2>
+    <div id="sh-off">
+      <div class="hint">Share your ZIM files straight from this computer, and get ZIM files from other people's ZIMaker, with no server in between. You give people a link to your library; they see what's in it and download what they want. Every piece is checked, so a file arrives exactly as it was shared.</div>
+      <div class="hint" style="margin-top:6px"><b>Before you turn it on:</b> the people you share with, and anyone who gets your link, can see this computer's internet (IP) address. Sharing doesn't go through the proxy or Tor in ⚙ Settings → Connection and privacy. Only the ZIM files you choose are shared.</div>
+      <div class="row"><button id="sh-on">Turn on sharing</button><span class="hint">The first time, ZIMaker downloads what it needs (about 40 MB).</span></div>
+    </div>
+    <div id="sh-busy" style="display:none"><div class="hint" id="sh-busymsg"></div><div class="bar indef"><div></div></div></div>
+    <div id="sh-err" style="display:none"><div class="err" id="sh-errmsg"></div>
+      <div class="row"><button id="sh-retry">Try again</button><button id="sh-off2">Turn off sharing</button></div></div>
+    <div id="sh-main" style="display:none">
+      <div><b>Your library</b> <span class="hint" id="sh-conn"></span></div>
+      <div class="row"><input type="text" id="sh-name" placeholder="Its name, as others see it (for example: The Smiths' homeschool books)" maxlength="80" style="flex:1;min-width:200px">
+        <button id="sh-savename">Save name</button></div>
+      <div class="row"><input type="text" id="sh-link" readonly aria-label="Your library's share link" style="flex:1;min-width:200px;font-family:monospace;font-size:13px">
+        <button id="sh-copy">Copy link</button></div>
+      <div class="hint">Give this link to the people you want to share with. To add a ZIM to your library, press <b>Share</b> next to it in Your ZIM files above.</div>
+      <label class="opt nodocker"><input type="checkbox" id="sh-bg"> Keep running in the background while sharing
+        <small>ZIMaker keeps sharing after you close this window, until you click <b>Quit</b> (open ZIMaker from its icon again to get back here). Without this, it stops when the window has been closed for the time in ⚙ Settings → When the window is closed, and nobody can get your ZIMs until you open it again.</small></label>
+      <div class="hint" id="sh-bgmsg" aria-live="polite"></div>
+      <div class="hint" id="sh-netnote" style="display:none;margin-top:6px"></div>
+      <div id="sh-progress" class="hint" aria-live="polite"></div>
+      <ul class="items lib" id="sh-files"></ul>
+
+      <div style="margin-top:14px"><b>Libraries you follow</b></div>
+      <div class="row"><input type="text" id="sh-follow" placeholder="Paste a share link: zimaker://…" style="flex:1;min-width:200px">
+        <button id="sh-followbtn">Follow</button></div>
+      <div class="hint" id="sh-followmsg" aria-live="polite"></div>
+      <div id="sh-libs"></div>
+      <div id="sh-dls"></div>
+      <div class="hint" id="sh-msg" aria-live="polite"></div>
+      <div class="row"><button id="sh-turnoff">Turn off sharing</button><span class="hint">Your link stays the same when you turn it on again.</span></div>
+    </div>
+  </div>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -549,6 +586,7 @@ async function loadLibrary() {
       <span style="white-space:nowrap"><button class="preview" data-p="${esc(z.path)}">Preview</button>
       <button class="libedit" data-p="${esc(z.path)}">Edit</button>
       <button class="libopen" data-p="${esc(z.path)}">Open folder</button>
+      <button class="libshare" data-p="${esc(z.path)}" title="Put it in your sharing library">${sharedPaths.has(z.path) ? "Shared ✓" : "Share"}</button>
       <button class="dl" data-p="${esc(z.path)}" title="Save a copy on this computer">Download</button></span></li>`).join("")
     : '<li class="hint">Nothing yet.</li>';
   $("#library").querySelectorAll(".preview").forEach(b => b.onclick = () => openZim(b.dataset.p));
@@ -556,8 +594,147 @@ async function loadLibrary() {
   $("#library").querySelectorAll(".dl").forEach(b => b.onclick = () => downloadZim(b.dataset.p, $("#zimmsg")));
   $("#library").querySelectorAll(".pick").forEach(b => b.onchange = showCombine);
   $("#library").querySelectorAll(".libedit").forEach(b => b.onclick = () => openEditor(b.dataset.p));
+  $("#library").querySelectorAll(".libshare").forEach(b => b.onclick = () => shareZim(b.dataset.p, b));
   showCombine();
 }
+
+// ---- sharing: peer-to-peer libraries of ZIM files (server: /api/share; zc/share.py; app/share/share.js)
+let sharedPaths = new Set(), shareTimer = null, shareLast = null;
+const gb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : (n / 1e6).toFixed(1) + " MB";
+const shareApi = (action, body) => api("/api/share/" + action, {method: "POST", body: JSON.stringify(body || {})});
+function shareMsg(el, html) { $(el).innerHTML = html; if (html) setTimeout(() => { if ($(el).innerHTML === html) $(el).innerHTML = ""; }, 6000); }
+async function setSharing(on) {
+  if (!settings) await loadSettings();
+  if (on && settings.proxy && settings.proxy.type !== "off" && !confirm("You use a proxy (⚙ Settings → Connection and privacy). "
+      + "Sharing doesn't go through it: the people you share with will see this computer's real internet address.\n\nTurn on sharing anyway?")) return;
+  settings.share = Object.assign({}, settings.share, {on});
+  await saveSettings(settings).catch(e => alert(e.message));
+  pollShare();
+}
+$("#sh-on").onclick = () => setSharing(true);
+$("#sh-turnoff").onclick = $("#sh-off2").onclick = () => setSharing(false);
+$("#sh-retry").onclick = () => setSharing(false).then(() => setSharing(true));
+$("#sh-savename").onclick = async () => {
+  settings.share = Object.assign({}, settings.share, {name: $("#sh-name").value.trim()});
+  try { await saveSettings(settings); shareMsg("#sh-msg", '<span class="good">Name saved: followers see it shortly.</span>'); }
+  catch (e) { shareMsg("#sh-msg", `<span class="err">${esc(e.message)}</span>`); }
+};
+$("#sh-bg").onchange = async () => {
+  settings.share = Object.assign({}, settings.share, {background: $("#sh-bg").checked});
+  try {
+    await saveSettings(settings);
+    shareMsg("#sh-bgmsg", settings.share.background ? '<span class="good">ZIMaker will keep sharing after you close the window. Click Quit to stop it.</span>'
+      : settings.stop_after ? '<span class="good">ZIMaker will stop, and stop sharing, a while after you close the window.</span>'
+      : 'ZIMaker still keeps running: ⚙ Settings → When the window is closed is set to never stop.');
+  } catch (e) { shareMsg("#sh-bgmsg", `<span class="err">${esc(e.message)}</span>`); $("#sh-bg").checked = !$("#sh-bg").checked; }
+};
+$("#sh-copy").onclick = async () => {
+  $("#sh-link").select();
+  try { await navigator.clipboard.writeText($("#sh-link").value); } catch (e) { document.execCommand("copy"); }
+  $("#sh-copy").textContent = "Copied"; setTimeout(() => $("#sh-copy").textContent = "Copy link", 2000);
+};
+$("#sh-link").onclick = () => $("#sh-link").select();
+$("#sh-followbtn").onclick = async () => {
+  const link = $("#sh-follow").value.trim();
+  if (!link) return;
+  $("#sh-followbtn").disabled = true; $("#sh-followmsg").textContent = "Looking for it…";
+  try { await shareApi("follow", {link}); $("#sh-follow").value = ""; shareMsg("#sh-followmsg", '<span class="good">Following. Its list appears once someone who has it is found (usually within a minute).</span>'); }
+  catch (e) { shareMsg("#sh-followmsg", `<span class="err">${esc(e.message)}</span>`); }
+  $("#sh-followbtn").disabled = false; pollShare();
+};
+$("#sh-follow").addEventListener("keydown", e => { if (e.key === "Enter") $("#sh-followbtn").click(); });
+async function shareZim(path, btn) {
+  if (sharedPaths.has(path)) { shareMsg("#zimmsg", "It's already in your library: see Sharing below."); return; }
+  btn.disabled = true;
+  try { await shareApi("share", {path}); shareMsg("#zimmsg", '<span class="good">Adding it to your library (see Sharing below)…</span>'); }
+  catch (e) { shareMsg("#zimmsg", `<span class="err">${esc(e.message)}</span>`); }
+  btn.disabled = false; pollShare();
+}
+function renderShare(s) {
+  shareLast = s;
+  const st = s.state, on = st === "on" && !s.error;
+  document.body.classList.toggle("sharing", on);
+  $("#sh-off").style.display = !s.on && st === "off" ? "" : "none";
+  $("#sh-busy").style.display = s.on && (st === "installing" || st === "starting" || (st === "off")) ? "" : "none";
+  $("#sh-busymsg").textContent = s.message || "Starting…";
+  $("#sh-err").style.display = st === "error" || (st === "on" && s.error) ? "" : "none";
+  $("#sh-errmsg").textContent = s.error || s.message;
+  $("#sh-main").style.display = on ? "" : "none";
+  const shared = new Set((s.files || []).filter(f => f.listed && !f.missing).map(f => f.path));
+  const changed = [...shared].sort().join("\n") !== [...sharedPaths].sort().join("\n");
+  sharedPaths = shared;
+  if (changed) loadLibrary();
+  if (!on) return;
+  if ($("#sh-link").value !== s.link) $("#sh-link").value = s.link;
+  if (document.activeElement !== $("#sh-name") && $("#sh-name").value !== s.name) $("#sh-name").value = s.name;
+  if (document.activeElement !== $("#sh-bg")) $("#sh-bg").checked = !!s.background;
+  $("#sh-conn").textContent = `· connected to ${s.connections} ${s.connections === 1 ? "computer" : "computers"}`;
+  const net = s.docker ? "In Docker, others may only reach ZIMaker if the container uses the host's network (see Docker in README.md)."
+    : s.wsl && s.connections === 0 ? "Not connected to anyone yet. If that lasts, see “Sharing doesn't connect” in README.md (WSL's network setting)." : "";
+  $("#sh-netnote").style.display = net ? "" : "none"; $("#sh-netnote").textContent = net;
+  // reading files to share, and what went wrong
+  let prog = "";
+  if (s.hashing) prog += `Reading ${esc(s.hashing.path)} to share it: ${Math.floor(100 * s.hashing.done / Math.max(1, s.hashing.total))}%`
+    + (s.waiting.length ? ` (then ${s.waiting.length} more)` : "") + "<br>";
+  for (const p of s.problems || []) prog += `<span class="err">${esc(p.path)}: ${esc(p.error)}</span><br>`;
+  $("#sh-progress").innerHTML = prog;
+  $("#sh-files").innerHTML = (s.files || []).map(f => `<li><span><b>${esc(f.title)}</b> <span class="hint">${gb(f.size)} · ${
+      f.missing ? '<span class="err">changed or moved: no longer shared. Share it again from Your ZIM files.</span>'
+      : f.listed ? "in your library" : "downloaded: sent on to others who are downloading it"}</span><br><span class="hint">${esc(f.path)}</span></span>
+    <span><button class="sh-stop" data-id="${f.id}" data-listed="${f.listed ? 1 : ""}">${f.listed ? "Remove from library" : "Stop sending"}</button></span></li>`).join("")
+    || '<li class="hint">Nothing shared yet.</li>';
+  $("#sh-files").querySelectorAll(".sh-stop").forEach(b => b.onclick = async () => {
+    try { await shareApi(b.dataset.listed ? "unshare" : "forget", {id: b.dataset.id}); } catch (e) { shareMsg("#sh-msg", `<span class="err">${esc(e.message)}</span>`); }
+    pollShare();
+  });
+  // followed libraries and what's in them
+  $("#sh-libs").innerHTML = (s.following || []).map(l => `<div class="shlib">
+      <div class="row" style="justify-content:space-between;margin:0"><span><b>${esc(l.name || "A library")}</b>
+        <span class="hint">${l.peers ? `${l.peers} ${l.peers === 1 ? "computer has" : "computers have"} it` : "looking for someone who has it…"}</span></span>
+        <button class="sh-unf" data-k="${l.key}">Unfollow</button></div>
+      <div class="hint" style="font-family:monospace;font-size:12px">${esc(l.link)}</div>
+      ${l.error ? `<div class="err">${esc(l.error)}</div>` : ""}
+      <ul class="items lib">${l.items.length ? l.items.map(x => `<li><span><b>${esc(x.title)}</b> <span class="hint">${gb(x.size)}${x.language ? " · " + esc(x.language) : ""}</span>
+          ${x.description ? `<br><span class="hint">${esc(x.description)}</span>` : ""}</span>
+          <span>${x.state === "have" ? '<span class="good">You have it</span>' : x.state === "downloading" ? '<span class="hint">Downloading…</span>'
+            : `<button class="sh-get" data-k="${l.key}" data-id="${x.id}">Download</button>`}</span></li>`).join("")
+        : `<li class="hint">${l.loading ? "Its list hasn't arrived yet." : "Nothing in it yet."}</li>`}</ul></div>`).join("");
+  $("#sh-libs").querySelectorAll(".sh-unf").forEach(b => b.onclick = async () => {
+    if (!confirm("Stop following this library? Files you downloaded from it stay where they are.")) return;
+    await shareApi("unfollow", {key: b.dataset.k}).catch(e => shareMsg("#sh-msg", `<span class="err">${esc(e.message)}</span>`));
+    pollShare();
+  });
+  $("#sh-libs").querySelectorAll(".sh-get").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { const r = await shareApi("download", {key: b.dataset.k, id: b.dataset.id, folder: $("#outdir").value.trim()});
+          shareMsg("#sh-msg", `<span class="good">Downloading to ${esc(r.dest)}</span>`); }
+    catch (e) { shareMsg("#sh-msg", `<span class="err">${esc(e.message)}</span>`); b.disabled = false; }
+    pollShare();
+  });
+  // downloads in progress
+  $("#sh-dls").innerHTML = (s.downloads || []).length ? '<div style="margin-top:14px"><b>Downloading</b></div>' + s.downloads.map(d => {
+    const pct = Math.floor(100 * d.have / Math.max(1, d.size));
+    return `<div class="job"><div class="row" style="justify-content:space-between;margin:0"><span><b>${esc(d.title)}</b>
+        <span class="hint">${gb(d.have)} of ${gb(d.size)}${d.error ? "" : d.peers ? ` · from ${d.peers} ${d.peers === 1 ? "computer" : "computers"}${d.rate ? ` · ${(d.rate / 1e6).toFixed(1)} MB/s` : ""}` : " · waiting for someone who has it"}</span></span>
+        <span>${d.error ? `<button class="sh-retry" data-id="${d.id}">Retry</button> ` : ""}<button class="sh-cancel" data-id="${d.id}">Cancel</button></span></div>
+      <div class="bar"><div style="width:${pct}%"></div></div>
+      <div class="hint">${d.error ? `<span class="err">${esc(d.error)}</span>` : `Saving to ${esc(d.dest)}. If ZIMaker stops, it carries on from here next time.`}</div></div>`;
+  }).join("") : "";
+  $("#sh-dls").querySelectorAll(".sh-cancel").forEach(b => b.onclick = async () => {
+    if (!confirm("Cancel this download? What has arrived so far is deleted.")) return;
+    await shareApi("cancel", {id: b.dataset.id}).catch(() => {}); pollShare();
+  });
+  $("#sh-dls").querySelectorAll(".sh-retry").forEach(b => b.onclick = async () => { await shareApi("retry", {id: b.dataset.id}).catch(() => {}); pollShare(); });
+}
+async function pollShare() {
+  clearTimeout(shareTimer);
+  let s;
+  try { s = await api("/api/share"); renderShare(s); } catch (e) { s = null; }
+  const busy = s && (s.on || s.state !== "off");
+  // every 2 seconds while sharing is on and the window is in front; otherwise now and then
+  shareTimer = setTimeout(pollShare, busy && !document.hidden ? 2000 : 15000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && shareLast && shareLast.on) pollShare(); });
 // ---- Edit: a changed copy of one ZIM (details, smaller, cleaner, pages removed)
 let editing_zim = null;
 const num = n => Number(n).toLocaleString();
@@ -1131,6 +1308,7 @@ async function poll() {
 }
 loadSettings().catch(() => {});
 poll(); setInterval(poll, 2000);   // the first poll also loads the list of ZIM files
+pollShare();
 </script>
 </body>
 </html>

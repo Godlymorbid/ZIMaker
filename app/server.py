@@ -66,16 +66,23 @@ def busy():
 
 def watchdog():
     """Stop when the window has been closed for the time set in Settings and no job is running or queued
-    (never, with "Keep running")."""
-    from zc import settings
+    (never, with "Keep running", or while sharing with "Keep running in the background while sharing")."""
+    from zc import settings, share
     while True:
         time.sleep(5)
         try:
             try:
-                limit = settings.load()["stop_after"]
+                st = settings.load()
+                limit = st["stop_after"]
+                background = st["share"]["on"] and st["share"]["background"]
             except Exception:  # noqa: BLE001
-                limit = IDLE_EXIT
-            if limit and time.time() - SEEN["t"] > limit and not busy() and SETUP["state"] != "installing":
+                limit, background = IDLE_EXIT, False
+            # with no window open nothing else notices that sharing stopped by itself: start it again from here
+            share.keep_alive()
+            # (a ZIM being downloaded from someone, or read to be shared, also keeps it running)
+            if limit and time.time() - SEEN["t"] > limit and not busy() and SETUP["state"] != "installing" \
+                    and not (background and share.running()) \
+                    and share.S["state"] != "installing" and not share.downloading():
                 print("Window closed and nothing running: stopping ZIMaker.", flush=True)
                 SERVER["srv"].shutdown()
                 return
@@ -271,6 +278,133 @@ def library():
                     "size": st.st_size, "mtime": st.st_mtime})
     out.sort(key=lambda x: -x["mtime"])
     return out[:60]
+
+
+# ---- peer-to-peer sharing (zc/share.py runs app/share/share.js): the window's Sharing card talks to these
+_SHOWN = {}   # a path as this process knows it -> as the window shows it (a Windows path under WSL)
+
+
+def _shown(p):
+    if not p or not C.IS_WSL:
+        return p
+    if p not in _SHOWN:
+        if len(_SHOWN) > 2000:
+            _SHOWN.clear()
+        _SHOWN[p] = C.to_win(p)
+    return _SHOWN[p]
+
+
+def share_apply(st=None):
+    """Start or stop sharing to match Settings."""
+    from zc import settings, share
+    st = st or settings.load()
+    if st["share"]["on"]:
+        share.start()
+    else:
+        share.stop()
+
+
+def share_status():
+    from zc import settings, share
+    share.keep_alive()
+    st = settings.load()
+    out = {"state": share.S["state"], "message": share.S["message"], "on": st["share"]["on"],
+           "background": st["share"]["background"], "stop_after": st["stop_after"],
+           "proxy": bool(C.PROXY), "docker": C.DOCKER, "wsl": C.IS_WSL}
+    if share.S["state"] != "on":
+        return out
+    try:
+        s = share.call("status", timeout=10)
+        if s.get("name", "") != st["share"]["name"]:
+            share.call("setName", name=st["share"]["name"])
+            s["name"] = st["share"]["name"]
+    except RuntimeError as e:
+        out["error"] = str(e)
+        return out
+    for f in s.get("files", []):
+        f["path"] = _shown(f["path"])
+    for d in s.get("downloads", []):
+        d["dest"] = _shown(d["dest"])
+    for p in s.get("problems", []):
+        p["path"] = _shown(p["path"])
+    if s.get("hashing"):
+        s["hashing"]["path"] = _shown(s["hashing"]["path"])
+    s["waiting"] = [_shown(p) for p in s.get("waiting", [])]
+    out.update(s)
+    return out
+
+
+def share_action(action, body):
+    """One of the Sharing card's buttons. Returns the helper's answer; RuntimeError: what's wrong."""
+    from zc import settings, share
+    hexid = re.compile(r"[0-9a-f]{64}")
+    if action == "share":   # a ZIM from "Your ZIM files" (nothing else) goes into this ZIMaker's library
+        p = str(body.get("path", "")).strip()
+        if not p or p not in {z["path"] for z in library()}:
+            raise RuntimeError("That ZIM file isn't in ZIMaker's list any more.")
+        wp = p if p.startswith("/") else C.to_wsl(p)
+        if wp.startswith(C.UPLOADS):
+            raise RuntimeError("A ZIM you dropped onto the window is only a temporary copy: save it in a folder first.")
+        meta = {}
+        try:
+            C.use_lib()
+            from libzim.reader import Archive
+            a = Archive(wp)
+            for k in ("Title", "Description", "Language"):
+                try:
+                    meta[k.lower()] = a.get_metadata(k).decode("utf-8", "replace")
+                except (KeyError, RuntimeError):
+                    pass
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"This isn't a ZIM file ZIMaker can open ({e}).") from e
+        return share.call("share", path=wp, title=meta.get("title", ""), description=meta.get("description", ""),
+                          language=meta.get("language", ""))
+    if action in ("unshare", "forget", "cancel", "retry"):
+        i = str(body.get("id", ""))
+        if not hexid.fullmatch(i):
+            raise RuntimeError("bad id")
+        return share.call(action, id=i)
+    if action == "follow":
+        return share.call("follow", link=str(body.get("link", ""))[:200], timeout=60)
+    if action == "unfollow":
+        k = str(body.get("key", ""))
+        if not hexid.fullmatch(k):
+            raise RuntimeError("bad key")
+        return share.call("unfollow", key=k)
+    if action == "download":   # into the active profile's "Save to folder"
+        k, i = str(body.get("key", "")), str(body.get("id", ""))
+        if not hexid.fullmatch(k) or not hexid.fullmatch(i):
+            raise RuntimeError("bad id")
+        st = settings.load()
+        folder = str(body.get("folder") or st["profiles"][st["active"]]["output_dir"]).strip()
+        try:
+            wf = C.to_wsl(folder)
+        except Exception:  # noqa: BLE001
+            raise RuntimeError(f"Can't save into {folder}") from None
+        size = next((x["size"] for f in share.call("status").get("following", []) if f["key"] == k
+                     for x in f["items"] if x["id"] == i), 0)
+        try:
+            os.makedirs(wf, exist_ok=True)
+            free = shutil.disk_usage(wf).free
+        except OSError as e:
+            raise RuntimeError(f"Can't save into {folder} ({e.strerror or e})") from None
+        if size and free < size + 200_000_000:
+            raise RuntimeError(f"Not enough free space in {folder}: this ZIM needs {size / 1e9:.1f} GB, "
+                               f"{free / 1e9:.1f} GB is free.")
+        r = share.call("download", key=k, id=i, folder=wf, timeout=90)
+        r["dest"] = _shown(r.get("dest", ""))
+        return r
+    raise RuntimeError("not found")
+
+
+def _on_shared_download(path, title):
+    """A finished download goes at the top of "Your ZIM files" (not in private mode, which keeps no list)."""
+    if private():
+        return
+    shown = _shown(path)
+    lib = [x for x in _library_load() if x.get("path") != shown]
+    lib.insert(0, {"path": shown, "title": title or os.path.splitext(os.path.basename(path))[0], "t": time.time()})
+    json.dump(lib[:100], open(LIBRARY, "w", encoding="utf-8"))
 
 
 def zim_search(zid, q, kind):
@@ -705,6 +839,8 @@ class H(BaseHTTPRequestHandler):
             self._file(os.path.join(APP, "viewer.html"), "text/html; charset=utf-8")
         elif u.path == "/api/zim/library":
             self._json({"items": library()})
+        elif u.path == "/api/share":
+            self._json(share_status())
         elif re.fullmatch(r"/api/zim/\w+/info", u.path):
             # the viewer asks for the title here rather than carrying it in its address (which the browser remembers)
             z = ZIMS.get(u.path.split("/")[3])
@@ -958,7 +1094,15 @@ class H(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if u.path == "/api/settings":
             from zc import settings
-            return self._json(settings.save(self._body()))
+            st = settings.save(self._body())
+            share_apply(st)
+            return self._json(st)
+        m = re.fullmatch(r"/api/share/(\w+)", u.path)
+        if m:
+            try:
+                return self._json(share_action(m.group(1), self._body()) or {"ok": True})
+            except RuntimeError as e:
+                return self._json({"error": str(e)}, 400)
         if u.path == "/api/zim/open":
             try:
                 return self._json(zim_open(self._body().get("path", "")))
@@ -1082,6 +1226,9 @@ def main():
     threading.Thread(target=watcher, daemon=True).start()
     if private():  # private mode: also catches anything left behind if ZIMaker didn't stop normally last time
         clear_history()
+    from zc import share
+    share.ON_DOWNLOADED.append(_on_shared_download)
+    share_apply()
     # stopped from outside (WSL shutting down, the system, Ctrl+C): still clean up below
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=srv.shutdown, daemon=True).start())
     print(f"ZIMaker is running at http://127.0.0.1:{PORT}" + (" (inside its container)" if C.DOCKER else ""), flush=True)
@@ -1090,6 +1237,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        share.stop()   # it also stops by itself if ZIMaker ends without this (its input closes)
         if private():
             with LOCK:
                 procs = list(PROCS.values())
