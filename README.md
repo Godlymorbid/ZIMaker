@@ -88,7 +88,7 @@ To remove it: `docker compose down --rmi local -v`, or delete the project in you
 - **Linux:** open **ZIMaker** from your applications menu, or run `zimaker`.
 - **Docker:** open http://localhost:8765 in a browser (it is already running; see **Docker** above).
 
-**Stopping:** close the window, and ZIMaker stops by itself about 2½ minutes later. You can change that in **⚙ Settings → When the window is closed**: 10 minutes, 30 minutes, 1 hour, 4 hours, or never (keep running, handy with a watched folder). If a conversion is still running or waiting, it finishes first and then stops. While you share ZIM files, it keeps running in the background unless you untick that in the Sharing card (see [Share ZIM files with other people](#share-zim-files-with-other-people)). The **Quit** button stops it straight away; it asks first if a conversion is running.
+**Stopping:** close the window, and ZIMaker stops by itself about 2½ minutes later. You can change that in **⚙ Settings → When the window is closed**: 10 minutes, 30 minutes, 1 hour, 4 hours, or never (keep running, handy with a watched folder). If a conversion is still running or waiting, it finishes first and then stops. While you share ZIM files, or send or receive over Tor, it keeps running in the background unless you untick that in the Sharing or OnionShare card (see [Share ZIM files with other people](#share-zim-files-with-other-people) and [Send and receive over Tor (OnionShare)](#send-and-receive-over-tor-onionshare)). The **Quit** button stops it straight away; it asks first if a conversion is running.
 
 ## Settings
 
@@ -219,7 +219,47 @@ How it behaves:
 
 - **Windows:** ZIMaker runs in WSL, which by default sits behind a second, inner router of its own, and some home routers then can't be got through. Switch WSL to mirrored networking with the same `.wslconfig` fix as for Tor Browser (under [Getting past blocks](#getting-past-blocks-a-proxy)).
 - **Docker:** the container's own network adds the same kind of inner router. Add `network_mode: host` to the `zimaker` service in your compose file (and remove its `ports:` lines, which host networking doesn't use).
-- **Networks that block peer-to-peer** (some workplaces, schools and countries) can stop it altogether. Sharing then doesn't work on that network.
+- **Networks that block peer-to-peer** (some workplaces, schools and countries) can stop it altogether. Sharing then doesn't work on that network. Sending over Tor (below) usually still works there.
+
+## Send and receive over Tor (OnionShare)
+
+The **OnionShare (over Tor)** card sends and receives files over Tor, the way [OnionShare](https://onionshare.org/) does. You give someone an onion address and a private key; they open the address in [Tor Browser](https://www.torproject.org/download/), which asks for the key. Neither side learns the other's internet (IP) address, nothing needs opening on your router, and without the key nobody can even find the address. It works with OnionShare both ways: the person at the other end can use OnionShare instead of ZIMaker, and ZIMaker can download from OnionShare's addresses.
+
+ZIMaker runs its own Tor for this. It starts when sending, receiving or a download needs it, and stops when none does. Install Tor once (see [Optional tools](#optional-tools)); in Docker it's already there. Connecting to the Tor network takes from a few seconds to a couple of minutes, and a new address can take another minute before it opens in Tor Browser.
+
+**Send ZIM files**
+
+1. Tick the ZIMs to send. The list is **Your ZIM files**.
+2. Click **Start sending**. The card shows an **Address** (`http://….onion`) and a **Private key** (52 letters and digits).
+3. Give both to the person you're sending to, ideally in two different ways (the address by email and the key by text message, for example). They open the address in Tor Browser, paste the key when it asks, and click each ZIM to download it.
+
+Unlike OnionShare, which by default stops after the first download, ZIMaker keeps sending until you click **Stop sending**. So several people can download, and a download that stops can be resumed. ZIMs are sent as they are, never zipped first, so they need no extra disk space. The card counts finished downloads.
+
+- **Public: no private key needed:** anyone who has the address can download. Off by default.
+- **Same address every time** (on by default): the address and key stay the same when you stop and start again, and after ZIMaker restarts. Off: a new address and key each time.
+- **New address:** the old address stops working for good (if it reached the wrong person, for example).
+
+**Receive files**
+
+Click **Start receiving** and give the address and key to the people who'll send you files. In Tor Browser they get a page where they choose files and can write a message, like OnionShare's "Receive files" mode. You don't learn who sent them, unless they say so.
+
+- Files are saved in **Save in** (by default `Received over Tor` in the profile's save folder), in a folder per upload named after the date and time. A message is saved with them as `message.txt`.
+- ZIM files that arrive are added to **Your ZIM files**.
+- **Make ZIMs from the other files that arrive** (on by default): each upload's other files become one ZIM, with the active profile's options, as a job in **Jobs**, like the [watched folder](#watched-folder). These files come from other people and ZIMaker's converters open them (with LibreOffice, FFmpeg and the rest), so leave it on only for people you trust. Off: files are only saved.
+- **Public** is off by default: then only people who have the key can send you anything. ZIMaker asks first before you make an upload address public.
+- Uploads stop before they would leave less than 300 MB free on the disk.
+
+**Download from an OnionShare address**
+
+Paste an address, and its private key if it has one, and click **Download**. ZIMaker downloads everything shared there into a new folder (`OnionShare` and the start of the address) in the save folder from step 2. ZIM files go to **Your ZIM files**. For other files, click **Make a ZIM from the other files** next to the download. It works with OnionShare's "Share files" addresses (version 2.6 or newer, including shared folders, and the zip it makes of several files, which ZIMaker unpacks) and with other people's ZIMaker. If a download stops, download the same address again: finished files are kept, and the rest carry on where they stopped. OnionShare stops sharing after the first download unless its sender unticks that, so download everything in one go.
+
+**Runs in the background:** with **Keep running in the background while sending or receiving** ticked (it is, unless you untick it), ZIMaker keeps its addresses working after you close the window, whatever **⚙ Settings → When the window is closed** says, until you click **Quit**. If Tor stops unexpectedly, ZIMaker starts it again, up to three times. Downloads in either direction also keep ZIMaker running until they finish.
+
+**Privacy:**
+
+- The address hides where you are, not who you are: anyone with the address (and key) can see the file names, and a ZIM's pages say what it is. Share only what you have the right to share.
+- With a proxy set (see [Getting past blocks](#getting-past-blocks-a-proxy)), ZIMaker's Tor connects to the Tor network through it, and if the proxy changes, Tor starts again with the new one. The exception is a proxy that is itself Tor (**Tor Browser** or **Tor service**): Tor can't run through another Tor, so then ZIMaker's Tor connects directly, and the card asks first. Your network can then see that this computer uses Tor, though not what for. If you use Tor Browser with a bridge because Tor is blocked or watched where you are, don't continue.
+- ZIMaker keeps Tor's data and the addresses' keys in `~/.zimaker/onion`, readable only by your account. Delete that folder (with ZIMaker stopped) to forget all addresses.
 
 ## What it accepts
 
@@ -262,18 +302,19 @@ The app says why when you add one of these.
 
 ## Optional tools
 
-Video, audio, 7Z/RAR/CBR and CHM, and old Office files use free tools from your Linux distribution, which ZIMaker doesn't download itself:
+Video, audio, 7Z/RAR/CBR and CHM, old Office files, and sending over Tor use free tools from your Linux distribution, which ZIMaker doesn't download itself:
 
 | Tool | For |
 |---|---|
 | FFmpeg | audio and video |
 | 7-Zip (and unar) | 7Z, RAR, CBR, CB7, CHM |
 | LibreOffice (no-GUI parts) | DOC, XLS, PPT and other office formats |
+| Tor | [sending and receiving over Tor](#send-and-receive-over-tor-onionshare) |
 
 Install them once (about 400 MB in all):
 
-- **Windows**, in PowerShell: `wsl -u root -- sh -c "apt-get update && apt-get install -y ffmpeg 7zip unar libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui libreoffice-draw-nogui"`
-- **Linux** (Debian/Ubuntu): `sudo apt install ffmpeg 7zip unar libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui libreoffice-draw-nogui`
+- **Windows**, in PowerShell: `wsl -u root -- sh -c "apt-get update && apt-get install -y ffmpeg 7zip unar libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui libreoffice-draw-nogui tor"`
+- **Linux** (Debian/Ubuntu): `sudo apt install ffmpeg 7zip unar libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui libreoffice-draw-nogui tor`
 - **Docker:** nothing to do; they are part of the image.
 
 **⚙ Settings → Optional tools** shows which are installed and the exact command for your system. If you add a file that needs a missing tool, the job says which one and how to install it.
@@ -296,7 +337,7 @@ Click **Test connection** to see the address websites will see. Through Tor, it 
 
 Two rules, on purpose:
 
-- **Fail closed:** with a proxy set, ZIMaker never connects directly. If the proxy stops, downloads fail with a message instead of quietly going around it. The one exception is **Sharing**, which you turn on yourself: it connects to other people's computers directly (see [Share ZIM files with other people](#share-zim-files-with-other-people)).
+- **Fail closed:** with a proxy set, ZIMaker never connects directly. If the proxy stops, downloads fail with a message instead of quietly going around it. The exceptions are ones you turn on yourself, and ZIMaker asks first: **Sharing** connects to other people's computers directly (see [Share ZIM files with other people](#share-zim-files-with-other-people)), and with Tor as the proxy, **OnionShare**'s own Tor connects to the Tor network directly (see [Send and receive over Tor](#send-and-receive-over-tor-onionshare)).
 - **No DNS leaks:** with SOCKS5, the proxy looks up website names, so your local network never sees which sites you asked for.
 
 **Windows: Tor Browser or Psiphon can't be reached?** They listen on Windows' own address (127.0.0.1), and ZIMaker runs in WSL, which can't reach that address in its default network mode. To fix it once (Windows 11 22H2 or newer):
@@ -396,6 +437,7 @@ An encrypted container doesn't help while it's open, and some places force peopl
     - `images.py`: picture detection.
     - `edit.py`: edited copies of a ZIM.
     - `share.py`: sets up and runs sharing (`app/share/share.js`).
+    - `tor.py` and `onion.py`: sending, receiving and downloading over Tor (ZIMaker's own Tor, and the OnionShare-compatible pages it serves). Their state (Tor's data, the addresses' keys) is in `~/.zimaker/onion`.
     - `merge.py`: combining ZIMs into one.
     - `builder.py`: ZIM writing and validation.
     - `runner.py`: runs one job.

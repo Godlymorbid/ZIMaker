@@ -6,13 +6,13 @@ D=/opt/zimaker
 . "$D/docker-env.sh"
 
 # The optional tools (Settings -> Optional tools), unless an earlier build step installed them already.
-PKGS="ca-certificates curl tini ffmpeg 7zip unar fonts-dejavu fonts-liberation"
+PKGS="ca-certificates curl tini ffmpeg 7zip unar fonts-dejavu fonts-liberation tor"
 OFFICE="libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui libreoffice-draw-nogui"
 if [ "${LIBREOFFICE:-1}" = "1" ] && ! dpkg -s libreoffice-writer-nogui >/dev/null 2>&1; then
   PKGS="$PKGS $OFFICE"
   INSTALL=1
 fi
-if ! command -v tini >/dev/null 2>&1 || ! command -v ffmpeg >/dev/null 2>&1; then
+if ! command -v tini >/dev/null 2>&1 || ! command -v ffmpeg >/dev/null 2>&1 || ! command -v tor >/dev/null 2>&1; then
   INSTALL=1
 fi
 if [ -n "$INSTALL" ]; then

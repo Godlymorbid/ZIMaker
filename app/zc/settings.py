@@ -49,6 +49,14 @@ def defaults():
             # peer-to-peer sharing of ZIM files (zc/share.py): off until turned on; name = the library's name for others;
             # background = keep running while sharing is on, whatever "stop_after" says (Quit still stops it)
             "share": {"on": False, "name": "", "background": True},
+            # OnionShare-style sharing over ZIMaker's own Tor (zc/onion.py). send: ZIMs offered at an onion address;
+            # receive: an onion address others upload files to (saved in `folder`, "" = "Received over Tor" in the
+            # active profile's output folder; made into ZIMs when `convert`). public = no private key needed;
+            # persistent = the same address every time. "on" ones start again with ZIMaker. background = keep
+            # running while one is on, like sharing's.
+            "onion": {"background": True,
+                      "send": {"on": False, "files": [], "public": False, "persistent": True},
+                      "receive": {"on": False, "public": False, "persistent": True, "folder": "", "convert": True}},
             "active": "Default", "profiles": {"Default": default_profile()}}
 
 
@@ -92,6 +100,18 @@ def clean(s):
     sh = s.get("share") if isinstance(s.get("share"), dict) else {}
     out["share"] = {"on": bool(sh.get("on")), "name": " ".join(str(sh.get("name") or "").split())[:80],
                     "background": bool(sh.get("background", True))}
+    on = s.get("onion") if isinstance(s.get("onion"), dict) else {}
+    snd = on.get("send") if isinstance(on.get("send"), dict) else {}
+    rcv = on.get("receive") if isinstance(on.get("receive"), dict) else {}
+    files = snd.get("files") if isinstance(snd.get("files"), list) else []
+    out["onion"] = {
+        "background": bool(on.get("background", True)),
+        "send": {"on": bool(snd.get("on")),
+                 "files": list(dict.fromkeys(str(f)[:1000] for f in files if isinstance(f, str) and f.strip()))[:200],
+                 "public": bool(snd.get("public")), "persistent": bool(snd.get("persistent", True))},
+        "receive": {"on": bool(rcv.get("on")), "public": bool(rcv.get("public")),
+                    "persistent": bool(rcv.get("persistent", True)), "folder": str(rcv.get("folder") or "").strip()[:500],
+                    "convert": bool(rcv.get("convert", True))}}
     profiles = {}
     for name, p in (s.get("profiles") if isinstance(s.get("profiles"), dict) else {}).items():
         name = " ".join(str(name).split())[:40]

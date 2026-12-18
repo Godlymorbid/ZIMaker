@@ -3,6 +3,7 @@
   FFmpeg       audio and video
   7-Zip / unar 7z and RAR archives, CBR/CB7 comics, Windows Help (CHM) files
   LibreOffice  old Office files (DOC, XLS, PPT) and other office formats
+  Tor          OnionShare-style sending and receiving of files over Tor (zc/tor.py, zc/onion.py)
 
 ZIMaker never downloads these itself: they come from the Linux distribution's own packages, installed
 by the user with one command (shown in Settings). This module finds them and says what's missing.
@@ -21,6 +22,8 @@ TOOLS = {
                     "packages": ("libreoffice-writer-nogui", "libreoffice-calc-nogui",
                                  "libreoffice-impress-nogui", "libreoffice-draw-nogui"),
                     "label": "LibreOffice", "for": "old Office files (DOC, XLS, PPT) and other office formats"},
+    "tor": {"bins": ("tor",), "packages": ("tor",),
+            "label": "Tor", "for": "OnionShare: sending and receiving files over Tor"},
 }
 
 

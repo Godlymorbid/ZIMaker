@@ -66,8 +66,9 @@ def busy():
 
 def watchdog():
     """Stop when the window has been closed for the time set in Settings and no job is running or queued
-    (never, with "Keep running", or while sharing with "Keep running in the background while sharing")."""
-    from zc import settings, share
+    (never, with "Keep running", or while sharing, or sending or receiving over Tor, with "Keep running in the
+    background")."""
+    from zc import onion, settings, share
     while True:
         time.sleep(5)
         try:
@@ -75,14 +76,17 @@ def watchdog():
                 st = settings.load()
                 limit = st["stop_after"]
                 background = st["share"]["on"] and st["share"]["background"]
+                onion_bg = st["onion"]["background"]
             except Exception:  # noqa: BLE001
-                limit, background = IDLE_EXIT, False
+                limit, background, onion_bg = IDLE_EXIT, False, False
             # with no window open nothing else notices that sharing stopped by itself: start it again from here
             share.keep_alive()
-            # (a ZIM being downloaded from someone, or read to be shared, also keeps it running)
+            onion.keep_alive()
+            # (a ZIM being downloaded from someone, or read to be shared, also keeps it running; so does anything
+            # going to or from an onion address)
             if limit and time.time() - SEEN["t"] > limit and not busy() and SETUP["state"] != "installing" \
-                    and not (background and share.running()) \
-                    and share.S["state"] != "installing" and not share.downloading():
+                    and not (background and share.running()) and not (onion_bg and onion.running()) \
+                    and share.S["state"] != "installing" and not share.downloading() and not onion.busy():
                 print("Window closed and nothing running: stopping ZIMaker.", flush=True)
                 SERVER["srv"].shutdown()
                 return
@@ -405,6 +409,136 @@ def _on_shared_download(path, title):
     lib = [x for x in _library_load() if x.get("path") != shown]
     lib.insert(0, {"path": shown, "title": title or os.path.splitext(os.path.basename(path))[0], "t": time.time()})
     json.dump(lib[:100], open(LIBRARY, "w", encoding="utf-8"))
+
+
+# ---- OnionShare-style sharing over Tor (zc/onion.py on zc/tor.py): the window's "OnionShare (Tor)" card
+def _receive_folder(st):
+    """Where uploads go: the folder set in the card, or "Received over Tor" in the active profile's output folder."""
+    f = st["onion"]["receive"]["folder"]
+    if f:
+        return f
+    base = st["profiles"][st["active"]]["output_dir"] or C.default_output()
+    return base.rstrip("\\/") + ("\\" if re.match(r"[A-Za-z]:", base) else "/") + "Received over Tor"
+
+
+def onion_apply(st=None):
+    """Start, change or stop sending and receiving to match Settings (and start Tor again if the proxy changed)."""
+    from zc import onion, settings
+    st = st or settings.load()
+    onion.proxy_changed()
+    o = st["onion"]
+    titles = {z["path"]: z["title"] for z in library()}
+    pairs = []
+    for p in o["send"]["files"]:   # ZIM files only (never a temporary copy dropped onto the window)
+        try:
+            wp = p if p.startswith("/") else C.to_wsl(p)
+        except Exception:  # noqa: BLE001
+            continue
+        if not wp.startswith(C.UPLOADS) and onion.is_zim(wp):
+            pairs.append((wp, titles.get(p, "")))
+    files = onion.send_files(pairs)
+    try:
+        folder = C.to_wsl(_receive_folder(st))
+    except Exception:  # noqa: BLE001
+        folder = ""
+    onion.apply({"on": o["send"]["on"] and bool(files), "public": o["send"]["public"],
+                 "persistent": o["send"]["persistent"], "files": files},
+                {"on": o["receive"]["on"] and bool(folder), "public": o["receive"]["public"],
+                 "persistent": o["receive"]["persistent"], "folder": folder, "convert": o["receive"]["convert"]})
+
+
+def onion_status():
+    from zc import onion, settings, tor
+    onion.keep_alive()
+    st = settings.load()
+    s = onion.status()
+    s.update(settings=st["onion"], receive_folder=_receive_folder(st), docker=C.DOCKER, wsl=C.IS_WSL,
+             proxy="tor" if tor.proxy_is_tor() else "other" if C.PROXY else "", stop_after=st["stop_after"])
+    for f in s["send"]["files"]:
+        f["path"] = _shown(f["path"])
+    s["receive"]["folder"] = _shown(s["receive"]["folder"])
+    for u in s["receive"]["uploads"]:
+        for f in u["files"]:
+            f["path"] = _shown(f["path"])
+    for f in s["fetches"]:
+        f["folder"] = _shown(f["folder"])
+        f["others"] = [_shown(p) for p in f["others"]]
+        for it in f["items"]:
+            it["path"] = _shown(it["path"])
+    return s
+
+
+def onion_action(action, body):
+    """One of the OnionShare card's buttons. RuntimeError: what's wrong."""
+    from zc import onion, settings
+    st = settings.load()
+    if action == "fetch":   # download from an OnionShare (or ZIMaker) address, into the output folder
+        folder = str(body.get("folder") or st["profiles"][st["active"]]["output_dir"]).strip()
+        try:
+            wf = C.to_wsl(folder)
+            os.makedirs(wf, exist_ok=True)
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"Can't save into {folder} ({getattr(e, 'strerror', None) or e})") from None
+        f = onion.fetch(str(body.get("address", ""))[:300], str(body.get("key", ""))[:100], wf)
+        return {"id": f.id, "folder": _shown(f.folder)}
+    if action in ("cancel", "remove", "convert"):
+        f = onion.FETCHES.get(str(body.get("id", "")))
+        if not f:
+            raise RuntimeError("That download isn't in the list any more.")
+        if action == "cancel":
+            f.cancelled = True
+            return {"ok": True}
+        if action == "remove":
+            if f.state in ("starting", "listing", "downloading"):
+                raise RuntimeError("Cancel it first.")
+            onion.FETCHES.pop(f.id, None)
+            return {"ok": True}
+        from zc import formats
+        paths = [p for p in f.info()["others"] if os.path.isfile(p) and formats.kind(os.path.basename(p)) != "unsupported"]
+        if not paths:
+            raise RuntimeError("None of the other files can be made into a ZIM.")
+        prof = st["profiles"][st["active"]]
+        try:
+            return {"job": new_job({"paths": paths, "mode": prof["mode"], "combine": True,
+                                    "output_dir": prof["output_dir"], "profile": st["active"]})}
+        except ValueError as e:
+            raise RuntimeError(str(e)) from None
+    if action == "new_address":
+        kind = body.get("kind")
+        if kind not in onion.SERVICES:
+            raise RuntimeError("bad kind")
+        onion.SERVICES[kind].new_address()
+        return {"ok": True}
+    raise RuntimeError("not found")
+
+
+def _on_onion_files(paths, origin, convert):
+    """Files that arrived over Tor: ZIMs go at the top of "Your ZIM files"; for an upload, with "make ZIMs" on, the
+    other files become one new job (one ZIM per upload), with the active profile's options. Returns the job ids."""
+    from zc import formats, onion, settings
+    others = []
+    for p in paths:
+        if onion.is_zim(p):
+            title = ""
+            try:   # its own title, not its file name (the ZIM came from someone else: never mind if it can't be read)
+                C.use_lib()
+                from libzim.reader import Archive
+                title = C.clip(Archive(p).get_metadata("Title").decode("utf-8", "replace"), 200)
+            except Exception:  # noqa: BLE001
+                pass
+            _on_shared_download(p, title)
+        elif formats.kind(os.path.basename(p)) != "unsupported":
+            others.append(p)
+    if not (convert and others):
+        return []
+    st = settings.load()
+    prof = st["profiles"][st["active"]]
+    try:
+        return [new_job({"paths": others, "mode": prof["mode"], "combine": True, "output_dir": prof["output_dir"],
+                         "profile": st["active"]})]
+    except ValueError as e:
+        print(f"Files received over Tor couldn't be queued: {e}", flush=True)
+        return []
 
 
 def zim_search(zid, q, kind):
@@ -841,6 +975,8 @@ class H(BaseHTTPRequestHandler):
             self._json({"items": library()})
         elif u.path == "/api/share":
             self._json(share_status())
+        elif u.path == "/api/onion":
+            self._json(onion_status())
         elif re.fullmatch(r"/api/zim/\w+/info", u.path):
             # the viewer asks for the title here rather than carrying it in its address (which the browser remembers)
             z = ZIMS.get(u.path.split("/")[3])
@@ -1096,11 +1232,18 @@ class H(BaseHTTPRequestHandler):
             from zc import settings
             st = settings.save(self._body())
             share_apply(st)
+            onion_apply(st)
             return self._json(st)
         m = re.fullmatch(r"/api/share/(\w+)", u.path)
         if m:
             try:
                 return self._json(share_action(m.group(1), self._body()) or {"ok": True})
+            except RuntimeError as e:
+                return self._json({"error": str(e)}, 400)
+        m = re.fullmatch(r"/api/onion/(\w+)", u.path)
+        if m:
+            try:
+                return self._json(onion_action(m.group(1), self._body()) or {"ok": True})
             except RuntimeError as e:
                 return self._json({"error": str(e)}, 400)
         if u.path == "/api/zim/open":
@@ -1226,9 +1369,14 @@ def main():
     threading.Thread(target=watcher, daemon=True).start()
     if private():  # private mode: also catches anything left behind if ZIMaker didn't stop normally last time
         clear_history()
-    from zc import share
+    from zc import onion, share
     share.ON_DOWNLOADED.append(_on_shared_download)
     share_apply()
+    onion.ON_FILES.append(_on_onion_files)
+    try:
+        onion_apply()
+    except Exception as e:  # noqa: BLE001  never stop ZIMaker from starting
+        print(f"OnionShare couldn't start: {e}", flush=True)
     # stopped from outside (WSL shutting down, the system, Ctrl+C): still clean up below
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=srv.shutdown, daemon=True).start())
     print(f"ZIMaker is running at http://127.0.0.1:{PORT}" + (" (inside its container)" if C.DOCKER else ""), flush=True)
@@ -1238,6 +1386,7 @@ def main():
         pass
     finally:
         share.stop()   # it also stops by itself if ZIMaker ends without this (its input closes)
+        onion.stop_all()   # so does Tor (it watches this process)
         if private():
             with LOCK:
                 procs = list(PROCS.values())

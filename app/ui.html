@@ -88,6 +88,9 @@ body.docker .nodocker,body.docker #quit,body.docker button.libopen,body.docker b
 body:not(.docker) button.dl{display:none!important}
 body:not(.sharing) button.libshare{display:none!important}
 .shlib{border-top:1px solid var(--line);padding:10px 0 4px;margin-top:8px}
+#onioncard h3{font-size:15px;margin:16px 0 4px;padding-top:12px;border-top:1px solid var(--line)}
+.onaddr{font-family:monospace;font-size:13px}
+.onlabel{display:inline-block;min-width:90px;font-size:13px;color:var(--mute)}
 </style>
 </head>
 <body>
@@ -144,7 +147,7 @@ body:not(.sharing) button.libshare{display:none!important}
       <option value="14400">after 4 hours</option>
       <option value="0">never (keep running)</option>
     </select></div>
-  <div class="hint">A conversion that is running or waiting always finishes first, and so does a ZIM being downloaded in Sharing. While ZIMaker keeps running, it opens instantly and the watched folder keeps working; <b>Quit</b> stops it straight away. While sharing is on, the Sharing card's <b>Keep running in the background while sharing</b> keeps it running whatever this says.</div>
+  <div class="hint">A conversion that is running or waiting always finishes first, and so does a ZIM being downloaded in Sharing, and anything being sent or received over Tor. While ZIMaker keeps running, it opens instantly and the watched folder keeps working; <b>Quit</b> stops it straight away. While sharing is on, the Sharing card's <b>Keep running in the background while sharing</b> keeps it running whatever this says, and so does the same option in the OnionShare card while sending or receiving there.</div>
   </div>
 
   <h3>Updates</h3>
@@ -459,6 +462,58 @@ body:not(.sharing) button.libshare{display:none!important}
       <div class="row"><button id="sh-turnoff">Turn off sharing</button><span class="hint">Your link stays the same when you turn it on again.</span></div>
     </div>
   </div>
+
+  <div class="card" id="onioncard">
+    <h2>OnionShare (over Tor)</h2>
+    <div class="hint">Send and receive files over Tor, the way <a href="https://onionshare.org/" target="_blank" rel="noopener noreferrer">OnionShare</a> does. You get an onion address and a private key to give someone; they open the address in Tor Browser and paste the key when it asks. Nobody learns this computer's internet address, and nothing needs opening on your router. You can also download from anyone's OnionShare address here.</div>
+    <div id="on-notor" style="display:none;margin-top:8px" class="err">Tor isn't installed. Install it once with the command in ⚙ Settings → Optional tools, then come back here.</div>
+    <div class="hint" id="on-proxy" style="margin-top:6px"></div>
+    <div class="hint" id="on-tor" aria-live="polite" style="margin-top:6px"></div>
+
+    <h3>Send ZIM files</h3>
+    <div class="hint">Tick the ZIMs to offer (from Your ZIM files above). The recipient downloads each one as it is, and a download that stops can be resumed.</div>
+    <ul class="items lib" id="on-sendlist"><li class="hint">Nothing in Your ZIM files yet.</li></ul>
+    <label class="opt"><input type="checkbox" id="on-sendpub"> Public: no private key needed
+      <small>Anyone who has or guesses the address can download. Off (the usual): they also need the private key, and without it Tor can't even find the address.</small></label>
+    <label class="opt"><input type="checkbox" id="on-sendkeep"> Same address every time
+      <small>Off: a new address and key each time sending starts, so an old address stops working.</small></label>
+    <div class="row"><button id="on-sendbtn">Start sending</button><span class="hint" id="on-sendstate" aria-live="polite"></span></div>
+    <div id="on-sendinfo" style="display:none">
+      <div class="row"><span class="onlabel">Address</span><input type="text" id="on-sendaddr" class="onaddr" readonly style="flex:1;min-width:200px"><button class="on-copy" data-for="on-sendaddr">Copy</button></div>
+      <div class="row" id="on-sendkeyrow"><span class="onlabel">Private key</span><input type="text" id="on-sendkey" class="onaddr" readonly style="flex:1;min-width:200px"><button class="on-copy" data-for="on-sendkey">Copy</button></div>
+      <div class="hint">Give both to the person you're sending to (in two different ways is safest). They open the address in Tor Browser.</div>
+      <div class="hint" id="on-sendstats"></div>
+      <div class="row"><button id="on-sendnew">New address</button><span class="hint">Stops the old address working for good.</span></div>
+    </div>
+
+    <h3>Receive files</h3>
+    <div class="hint">An address people can upload files to from Tor Browser, like OnionShare's “Receive files”. ZIM files that arrive go into Your ZIM files.</div>
+    <div class="row"><span class="onlabel">Save in</span><input type="text" id="on-folder" style="flex:1;min-width:200px"></div>
+    <label class="opt"><input type="checkbox" id="on-convert"> Make ZIMs from the other files that arrive
+      <small>One ZIM per upload, with the active profile's options, saved like any other job. Files from other people are opened by ZIMaker's converters, so only use this with people you trust.</small></label>
+    <label class="opt"><input type="checkbox" id="on-recvpub"> Public: no private key needed
+      <small>Anyone who has the address can upload. Off (the usual): they also need the private key.</small></label>
+    <label class="opt"><input type="checkbox" id="on-recvkeep"> Same address every time</label>
+    <div class="row"><button id="on-recvbtn">Start receiving</button><span class="hint" id="on-recvstate" aria-live="polite"></span></div>
+    <div id="on-recvinfo" style="display:none">
+      <div class="row"><span class="onlabel">Address</span><input type="text" id="on-recvaddr" class="onaddr" readonly style="flex:1;min-width:200px"><button class="on-copy" data-for="on-recvaddr">Copy</button></div>
+      <div class="row" id="on-recvkeyrow"><span class="onlabel">Private key</span><input type="text" id="on-recvkey" class="onaddr" readonly style="flex:1;min-width:200px"><button class="on-copy" data-for="on-recvkey">Copy</button></div>
+      <div class="hint">Give both to the people who'll send you files. They open the address in Tor Browser and choose files there.</div>
+      <div class="row"><button id="on-recvnew">New address</button></div>
+      <div id="on-uploads"></div>
+    </div>
+
+    <h3>Download from an OnionShare address</h3>
+    <div class="row"><input type="text" id="on-getaddr" class="onaddr" placeholder="http://….onion" style="flex:2;min-width:200px">
+      <input type="text" id="on-getkey" class="onaddr" placeholder="Private key (if it has one)" style="flex:1;min-width:160px" autocomplete="off">
+      <button id="on-getbtn">Download</button></div>
+    <div class="hint">Everything shared there is saved in a new folder in the folder from step 2. ZIM files go into Your ZIM files; other files can then be made into a ZIM. Works with OnionShare and with other ZIMaker users' addresses.</div>
+    <div class="hint" id="on-getmsg" aria-live="polite"></div>
+    <div id="on-fetches"></div>
+
+    <label class="opt nodocker" style="margin-top:12px"><input type="checkbox" id="on-bg"> Keep running in the background while sending or receiving
+      <small>ZIMaker keeps its addresses working after you close this window, until you click <b>Quit</b>. Without this, they stop when the window has been closed for the time in ⚙ Settings → When the window is closed.</small></label>
+  </div>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -596,6 +651,8 @@ async function loadLibrary() {
   $("#library").querySelectorAll(".libedit").forEach(b => b.onclick = () => openEditor(b.dataset.p));
   $("#library").querySelectorAll(".libshare").forEach(b => b.onclick = () => shareZim(b.dataset.p, b));
   showCombine();
+  libItems = r.items;
+  renderOnionSend();
 }
 
 // ---- sharing: peer-to-peer libraries of ZIM files (server: /api/share; zc/share.py; app/share/share.js)
@@ -735,6 +792,176 @@ async function pollShare() {
   shareTimer = setTimeout(pollShare, busy && !document.hidden ? 2000 : 15000);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && shareLast && shareLast.on) pollShare(); });
+
+// ---- OnionShare over Tor: send ZIMs, receive uploads, download from onion addresses (server: /api/onion;
+// zc/onion.py, zc/tor.py). Its settings live in settings.onion, saved like the rest.
+let libItems = [], onionTimer = null, onionLast = null;
+const onionApi = (action, body) => api("/api/onion/" + action, {method: "POST", body: JSON.stringify(body || {})});
+async function onionSave(change, msgEl) {
+  if (!settings) await loadSettings();
+  const o = JSON.parse(JSON.stringify(settings.onion));
+  change(o);
+  try { await saveSettings(Object.assign({}, settings, {onion: o})); }
+  catch (e) { if (msgEl) shareMsg(msgEl, `<span class="err">${esc(e.message)}</span>`); else alert(e.message); }
+  renderOnionSend(); pollOnion();
+}
+function renderOnionSend() {
+  if (!settings || !settings.onion) return;
+  const chosen = settings.onion.send.files;
+  const k = JSON.stringify([libItems.map(z => [z.path, z.title, z.size]), chosen]);
+  if ($("#on-sendlist").dataset.k === k) return;   // unchanged: leave it (and the focus) alone
+  $("#on-sendlist").dataset.k = k;
+  const known = new Set(libItems.map(z => z.path));
+  const rows = libItems.map(z => ({path: z.path, title: z.title, size: z.size}))
+    .concat(chosen.filter(p => !known.has(p)).map(p => ({path: p, title: p.split(/[\\/]/).pop(), size: null})));
+  $("#on-sendlist").innerHTML = rows.length ? rows.map(z => `<li><label style="display:flex;gap:8px;align-items:flex-start;min-width:0">
+      <input type="checkbox" class="on-pick" data-p="${esc(z.path)}" ${chosen.includes(z.path) ? "checked" : ""} style="margin-top:4px">
+      <span><b>${esc(z.title)}</b>${z.size !== null ? ` <span class="hint">${gb(z.size)}</span>` : ""}<br><span class="hint">${esc(z.path)}</span></span></label></li>`).join("")
+    : '<li class="hint">Nothing in Your ZIM files yet.</li>';
+  $("#on-sendlist").querySelectorAll(".on-pick").forEach(b => b.onchange = () => onionSave(o => {
+    o.send.files = b.checked ? [...new Set([...o.send.files, b.dataset.p])] : o.send.files.filter(p => p !== b.dataset.p);
+  }));
+}
+function onionProxyOk() {   // (Tor can't run through another Tor: with Tor as the proxy, ZIMaker's Tor connects directly)
+  const s = onionLast;
+  if (!s || s.proxy !== "tor" || s.tor.state === "on" || s.tor.state === "starting") return true;
+  return confirm("Your proxy (⚙ Settings → Connection and privacy) is Tor, and Tor can't run through another Tor. "
+    + "So ZIMaker's own Tor will connect to the Tor network directly: your network will see that this computer uses Tor, "
+    + "though not what for.\n\nIf Tor Browser connects through a bridge because Tor is blocked or watched where you are, "
+    + "click Cancel.\n\nConnect directly?");
+}
+$("#on-sendbtn").onclick = () => {
+  if (!settings) return;
+  const on = !settings.onion.send.on;
+  if (on && !settings.onion.send.files.length) { $("#on-sendstate").innerHTML = '<span class="err">Tick at least one ZIM first.</span>'; return; }
+  if (on && !onionProxyOk()) return;
+  onionSave(o => { o.send.on = on; });
+};
+$("#on-recvbtn").onclick = () => {
+  if (!settings) return;
+  const on = !settings.onion.receive.on;
+  if (on && !onionProxyOk()) return;
+  if (on && $("#on-recvpub").checked && !confirm("A public address lets anyone who has it upload files to this computer. Start receiving anyway?")) return;
+  onionSave(o => { o.receive.on = on; o.receive.folder = $("#on-folder").value.trim(); });
+};
+$("#on-sendpub").onchange = () => onionSave(o => { o.send.public = $("#on-sendpub").checked; });
+$("#on-sendkeep").onchange = () => onionSave(o => { o.send.persistent = $("#on-sendkeep").checked; });
+$("#on-recvpub").onchange = () => {
+  if ($("#on-recvpub").checked && settings.onion.receive.on && !confirm("A public address lets anyone who has it upload files to this computer. Continue?")) { $("#on-recvpub").checked = false; return; }
+  onionSave(o => { o.receive.public = $("#on-recvpub").checked; });
+};
+$("#on-recvkeep").onchange = () => onionSave(o => { o.receive.persistent = $("#on-recvkeep").checked; });
+$("#on-convert").onchange = () => onionSave(o => { o.receive.convert = $("#on-convert").checked; });
+$("#on-folder").onchange = () => onionSave(o => { o.receive.folder = $("#on-folder").value.trim(); });
+$("#on-bg").onchange = () => onionSave(o => { o.background = $("#on-bg").checked; });
+for (const k of ["send", "recv"]) $(`#on-${k}new`).onclick = async () => {
+  if (!confirm("Make a new address and private key? The old ones stop working for good: anyone who has them needs the new ones.")) return;
+  await onionApi("new_address", {kind: k === "send" ? "send" : "receive"}).catch(e => alert(e.message)); pollOnion();
+};
+document.querySelectorAll(".on-copy").forEach(b => b.onclick = async () => {
+  const el = $("#" + b.dataset.for); el.select();
+  try { await navigator.clipboard.writeText(el.value); } catch (e) { document.execCommand("copy"); }
+  b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 2000);
+});
+$("#on-getbtn").onclick = async () => {
+  const address = $("#on-getaddr").value.trim();
+  if (!address || !onionProxyOk()) return;
+  $("#on-getbtn").disabled = true;
+  try {
+    const r = await onionApi("fetch", {address, key: $("#on-getkey").value.trim(), folder: $("#outdir").value.trim()});
+    $("#on-getaddr").value = ""; $("#on-getkey").value = "";
+    shareMsg("#on-getmsg", `<span class="good">Downloading into ${esc(r.folder)}</span>`);
+  } catch (e) { shareMsg("#on-getmsg", `<span class="err">${esc(e.message)}</span>`); }
+  $("#on-getbtn").disabled = false; pollOnion();
+};
+function onionState(svc, on, what) {
+  if (!on) return "";
+  if (svc.state === "error") return `<span class="err">${esc(svc.message)}</span> It tries again in a minute or two.`;
+  if (svc.state === "on") return `<span class="good">${what}</span>`;
+  return esc(svc.message || "Starting…");
+}
+function renderOnion(s) {
+  onionLast = s;
+  const o = s.settings;
+  if (settings) settings.onion = o;   // (changed elsewhere, or just now)
+  $("#on-notor").style.display = s.tor.installed ? "none" : "";
+  $("#on-proxy").textContent = s.proxy === "tor"
+    ? "Your proxy in ⚙ Settings is Tor, and Tor can't run through another Tor: so ZIMaker's own Tor connects to the Tor network directly. Your network can see that this computer uses Tor, but not what for."
+    : s.proxy ? "ZIMaker's Tor connects to the Tor network through your proxy (⚙ Settings → Connection and privacy)." : "";
+  const t = s.tor;
+  $("#on-tor").innerHTML = t.state === "starting" ? `Connecting to the Tor network: ${t.progress}%${t.message ? " · " + esc(t.message) : ""}`
+    : t.state === "error" ? `<span class="err">Tor: ${esc(t.message)}</span>` : t.state === "on" ? "Connected to Tor." : "";
+  // sending
+  const snd = s.send;
+  $("#on-sendbtn").textContent = o.send.on ? "Stop sending" : "Start sending";
+  $("#on-sendstate").innerHTML = onionState(snd, o.send.on, `Sending ${snd.files.length} ZIM file${snd.files.length === 1 ? "" : "s"}`);
+  $("#on-sendinfo").style.display = o.send.on && snd.address ? "" : "none";
+  if ($("#on-sendaddr").value !== snd.address) $("#on-sendaddr").value = snd.address;
+  if ($("#on-sendkey").value !== snd.key) $("#on-sendkey").value = snd.key;
+  $("#on-sendkeyrow").style.display = snd.key ? "" : "none";
+  const going = snd.transfers.map(x => `${esc(x.name)} ${Math.floor(100 * x.done / Math.max(1, x.total))}%`).join(", ");
+  $("#on-sendstats").innerHTML = (snd.state === "publishing" ? "Publishing the address: it can take a minute before it opens in Tor Browser. " : "")
+    + `${snd.downloads} download${snd.downloads === 1 ? "" : "s"} finished · ${gb(snd.sent)} sent` + (going ? ` · now: ${going}` : "");
+  // receiving
+  const rcv = s.receive;
+  $("#on-recvbtn").textContent = o.receive.on ? "Stop receiving" : "Start receiving";
+  $("#on-recvstate").innerHTML = onionState(rcv, o.receive.on, "Receiving");
+  $("#on-recvinfo").style.display = o.receive.on && rcv.address ? "" : "none";
+  if ($("#on-recvaddr").value !== rcv.address) $("#on-recvaddr").value = rcv.address;
+  if ($("#on-recvkey").value !== rcv.key) $("#on-recvkey").value = rcv.key;
+  $("#on-recvkeyrow").style.display = rcv.key ? "" : "none";
+  if (document.activeElement !== $("#on-folder") && $("#on-folder").value !== o.receive.folder) $("#on-folder").value = o.receive.folder;
+  $("#on-folder").placeholder = s.receive_folder;
+  for (const [id, v] of [["#on-convert", o.receive.convert], ["#on-recvpub", o.receive.public], ["#on-recvkeep", o.receive.persistent],
+                         ["#on-sendpub", o.send.public], ["#on-sendkeep", o.send.persistent], ["#on-bg", o.background]])
+    if (document.activeElement !== $(id)) $(id).checked = v;
+  const up = rcv.transfers.map(x => `Arriving now: ${gb(x.done)} of ${gb(x.total)}`).join("<br>");
+  $("#on-uploads").innerHTML = (up ? `<div class="hint" style="margin-top:8px">${up}</div>` : "")
+    + (rcv.uploads.length ? '<div style="margin-top:10px"><b>Received</b></div><ul class="items lib">' + rcv.uploads.map(u => `<li><span>
+      <span class="hint">${new Date(u.t * 1000).toLocaleString()}</span>
+      ${u.files.map(f => `<br>${esc(f.name)} <span class="hint">${gb(f.size)}</span>`).join("")}
+      ${u.message ? `<br><span class="hint">Message:</span> ${esc(u.message.slice(0, 300))}` : ""}
+      ${u.jobs.length ? '<br><span class="hint">Being made into a ZIM: see Jobs.</span>' : ""}</span></li>`).join("") + "</ul>" : "");
+  // downloads from onion addresses
+  $("#on-fetches").innerHTML = s.fetches.map(f => {
+    const total = f.items.reduce((a, x) => a + (x.size || 0), 0), done = f.items.reduce((a, x) => a + (x.done || 0), 0);
+    const live = ["starting", "listing", "downloading"].includes(f.state);
+    return `<div class="job"><div class="row" style="justify-content:space-between;margin:0">
+        <span class="onaddr" style="overflow-wrap:anywhere">${esc(f.address)}</span>
+        <span>${f.others.length ? `<button class="on-conv" data-id="${f.id}">Make a ZIM from the other files</button> ` : ""}
+          <button class="${live ? "on-cancel" : "on-remove"}" data-id="${f.id}">${live ? "Cancel" : "Remove from list"}</button></span></div>
+      ${f.state === "downloading" ? `<div class="bar"><div style="width:${total ? Math.floor(100 * done / total) : 0}%"></div></div>`
+        : live ? '<div class="bar indef"><div></div></div>' : ""}
+      <div class="hint">${f.state === "error" ? `<span class="err">${esc(f.message)}</span>` : f.state === "done" ? `<span class="good">Done.</span> ${esc(f.message)}`
+        : esc(f.message) || (f.rate ? `${gb(done)}${total ? " of " + gb(total) : ""} · ${(f.rate / 1e6).toFixed(2)} MB/s` : gb(done))}
+        ${f.zip_note ? `<br><span class="err">${esc(f.zip_note)}</span>` : ""}</div>
+      ${f.items.length ? `<ul class="items lib">${f.items.filter(x => x.state !== "unzipped").map(x => `<li><span>${esc(x.name)} <span class="hint">${x.size ? gb(x.size) : ""}
+          ${x.state === "done" ? (x.zim ? '· <span class="good">ZIM: in Your ZIM files</span>' : "· saved") : x.state === "downloading" ? `· ${gb(x.done)}` : x.state === "error" ? `· <span class="err">${esc(x.error)}</span>` : "· waiting"}</span></span></li>`).join("")}</ul>` : ""}
+      ${f.state === "done" ? `<div class="hint">Saved in ${esc(f.folder)}</div>` : ""}</div>`;
+  }).join("");
+  $("#on-fetches").querySelectorAll(".on-cancel").forEach(b => b.onclick = async () => { await onionApi("cancel", {id: b.dataset.id}).catch(() => {}); pollOnion(); });
+  $("#on-fetches").querySelectorAll(".on-remove").forEach(b => b.onclick = async () => { await onionApi("remove", {id: b.dataset.id}).catch(() => {}); pollOnion(); });
+  $("#on-fetches").querySelectorAll(".on-conv").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await onionApi("convert", {id: b.dataset.id}); shareMsg("#on-getmsg", '<span class="good">Added to Jobs.</span>'); if (typeof poll === "function") poll(); }
+    catch (e) { shareMsg("#on-getmsg", `<span class="err">${esc(e.message)}</span>`); b.disabled = false; }
+  });
+  // a ZIM that arrived over Tor shows up in Your ZIM files
+  const libKey = s.fetches.map(f => f.id + ":" + f.items.filter(x => x.zim && x.state === "done").length).join(",") + "|" + rcv.uploads.length;
+  if (onionLibKey !== null && libKey !== onionLibKey) loadLibrary();
+  onionLibKey = libKey;
+  renderOnionSend();
+}
+let onionLibKey = null;
+async function pollOnion() {
+  clearTimeout(onionTimer);
+  let s;
+  try { s = await api("/api/onion"); renderOnion(s); } catch (e) { s = null; }
+  const busy = s && (s.settings.send.on || s.settings.receive.on || s.tor.state !== "off"
+    || s.fetches.some(f => ["starting", "listing", "downloading"].includes(f.state)));
+  onionTimer = setTimeout(pollOnion, busy && !document.hidden ? 2000 : 15000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && onionLast) pollOnion(); });
 // ---- Edit: a changed copy of one ZIM (details, smaller, cleaner, pages removed)
 let editing_zim = null;
 const num = n => Number(n).toLocaleString();
@@ -1309,6 +1536,7 @@ async function poll() {
 loadSettings().catch(() => {});
 poll(); setInterval(poll, 2000);   // the first poll also loads the list of ZIM files
 pollShare();
+pollOnion();
 </script>
 </body>
 </html>
